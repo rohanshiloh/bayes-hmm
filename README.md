@@ -1,7 +1,11 @@
 # Bayesian Weights with a Hidden State
 
-Gibbs Sampling and FFBS for Regime Portfolios in q/KDB+. The fourth paper after Weights in Motion,
-Weights with Error Bars and Weights with a Hidden State. Open `index.html`.
+**Gibbs Sampling and FFBS for Regime Portfolios in q/KDB+**, the fourth paper after
+[Weights in Motion](https://rohanshiloh.github.io/port-opt-stack/),
+[Weights with Error Bars](https://rohanshiloh.github.io/bayes-portfolio/) and
+[Weights with a Hidden State](https://rohanshiloh.github.io/hmm-portfolio/).
+
+**Read it:** <https://rohanshiloh.github.io/bayes-hmm/>
 
 ## Data
 
