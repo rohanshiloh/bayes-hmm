@@ -13,7 +13,7 @@ def rd(n):
         except ValueError: return x
     with open(f"bench/{n}.csv") as f: return [{k: v(x) for k, x in r.items()} for r in csv.DictReader(f)]
 import glob
-LABS = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2"]
+LABS = ["A1", "A2", "A3", "B1", "B2", "B3", "B4", "C1", "C2"]
 EXP = [r for l in LABS for r in rd(f"expected/{l}")]; NUM = {r["name"]: r["val"] for r in EXP}
 for l in LABS: NUM.update({r["name"]: r["val"] for r in rd(f"numbers/{l}")})
 ENG = {}
@@ -21,7 +21,9 @@ for l in LABS: ENG.setdefault(open(f"bench/numbers/{l}.engine").read().strip(), 
 ENGINE = "; ".join(e + (" for " + ", ".join(v) if len(ENG) > 1 else "") for e, v in ENG.items())
 _p = rd("c1_path"); _w = [(r["cash"] > .5, r["equal"] / (q["equal"] if q else 1) - 1) for r, q in zip(_p, [None] + _p)]
 for _t, _n in ((True, "In"), (False, "Out")): _x = [v for a, v in _w if a == _t]; NUM[f"c1.wk{_n}"] = len(_x); NUM[f"c1.mk{_n}"] = 252 / 5 * sum(_x) / len(_x)
-NUM["b3.durbl"] = next(r["held"] for r in rd("b3_bands") if (r["date"], r["kind"], r["name"]) == ("calm", "both", "Durbl")); NUM["b1.past3"] = NUM["b1.tot.6"] - NUM["b1.tot.3"]; NUM["b1.gain3"] = NUM["b1.tot.3"] - NUM["b1.tot.1"]; NUM["c1.lag"] = -NUM["c1.d.risk.one"]
+NUM["b3.durbl"] = next(r["held"] for r in rd("b3_bands") if (r["date"], r["kind"], r["name"]) == ("calm", "both", "Durbl")); NUM["b4.tie"] = NUM["b4.tot.t.2"] - NUM["b4.tot.n.6"]; NUM["b4.past3"] = NUM["b4.tot.t.6"] - NUM["b4.tot.t.3"]; NUM["b4.one2"] = NUM["b4.tot.t.1"] - NUM["b4.tot.n.2"]; NUM["b4.maxgap"] = max(NUM[f"b4.gap.t.{k}"] for k in (3, 4, 5, 6)); NUM["b4.mingap"] = min(NUM[f"b4.gap.t.{k}"] for k in (3, 4, 5, 6))
+for _s in "01": NUM["b4.spt" + _s] = 1 / (1 - NUM["b4.stay.2." + _s]); NUM["b4.spn" + _s] = 1 / (1 - NUM["b1.stay.2." + _s])
+NUM["b1.past3"] = NUM["b1.tot.6"] - NUM["b1.tot.3"]; NUM["b1.gain3"] = NUM["b1.tot.3"] - NUM["b1.tot.1"]; NUM["c1.lag"] = -NUM["c1.d.risk.one"]
 NUM["b1.part"] = (NUM["b1.tot.3"] - NUM["b1.tot.1"]) / (NUM["b1.tot.6"] - NUM["b1.tot.1"])
 minus = lambda s: "0" + s[2:] if re.fullmatch(r"-0(\.0+)?", s) else s.replace("-", "−")
 def fmt(v, f):
@@ -141,6 +143,17 @@ def b3():
             g.dot(x(D[d, "both", n]["point"]), y, 3.6, "fg")
     for X, c, t in ((230, "faint", "state only"), (370, "s1", "parameters only"), (550, "s0", "both")): g.rect(X, 484, 24, 8, c, .75, 3); g.text(X + 31, 493, t)
     g.dot(650, 488, 3.6, "fg"); g.text(661, 493, "the averaged book"); return g.out()
+def b4():
+    R = rd("b4_scores"); g = Svg(960, 330, "Predictive log-likelihood against the number of regimes, for normal and Student-t regimes, two chains each"); x = sc(.7, 6.3, 90, 800); y = sc(179500, 184000, 280, 30); base = NUM["b4.tot.n.1"]
+    yax(g, y, range(180000, 184001, 1000), 90, 800, lambda v: f"{v:,.0f}"); xax(g, x, range(1, 7), 280, str); g.text(445, 318, "number of regimes", "middle"); g.text(90, 16, "Log-likelihood, 2006 to 2026", k="h"); D = {(r["kind"], int(r["K"])): r for r in R}
+    v6 = D["n", 6]["ll"]; g.line(90, y(v6), 800, y(v6), "muted", 1, "3 3")
+    for kd, c, t in (("n", "sig", "normal regimes"), ("t", "s0", "Student-t regimes")):
+        p = [(x(k), y(D[kd, k]["ll"])) for k in range(1, 7) if D[kd, k]["ll"] > 179500]; ks = [k for k in range(1, 7) if D[kd, k]["ll"] > 179500]; g.path(p, c, 2.2)
+        for k, (X, Y) in zip(ks, p):
+            for q in ("chain1", "chain2"): g.dot(X, y(D[kd, k][q]), 2.6, c, f"{t}, {k}: one chain {D[kd, k][q]:,.0f}", .6)
+            g.dot(X, Y, 5, c, f"{t}, {k}: {D[kd, k]['ll']:,.0f}")
+        g.text(808, p[-1][1] + 4, t, k="f")
+    g.text(x(1) + 10, 272, f"one normal: {base:,.0f}, off the chart"); return g.out()
 RL = dict(one="One normal", em="Baum–Welch, 3 regimes", bayes="Bayesian, 3 regimes", risk="Regime Σ, one mean", equal="Equal weight")
 def c1():
     R = rd("c1_path"); g = Svg(960, 400, "Growth of one dollar of excess return under five rules, 2006 to 2026, after costs, with the probability of the most volatile regime below"); x = sc(2006, 2027, 60, 800); hi = max(r[k] for r in R for k in RL); lo = min(r[k] for r in R for k in RL); y = sc(lo * .95, hi * 1.05, 280, 30, True)
@@ -159,8 +172,9 @@ CAP = dict(
  b1="<b>Measured · Lab B1.</b> Ten industries. Each stretch between dashed lines is scored by a model fitted on the 2,520 days before it. Data: <code>b1_path.csv</code>.",
  b2="<b>Measured · Lab B2.</b> Three regimes, five folds, 2006 to 2026. Zero is a full covariance in every regime. Data: <code>b2_scores.csv</code>.",
  b3="<b>Measured · Lab B3.</b> 1,000 draws, one solve each. Grey: the state is drawn and the parameters held at their posterior means. Purple: the parameters are drawn and the state averaged over. Blue: both drawn. Data: <code>b3_bands.csv</code>.",
+ b4="<b>Measured · Lab B4.</b> The same industries, folds and scoring as Lab B1, with two chains a fold. Large dots pool both chains; small dots are the chains alone. The dashed line is six normal regimes. Data: <code>b4_scores.csv</code>.",
  c1="<b>Measured · Lab C1.</b> Refitted every four weeks, traded weekly. Below: the averaged probability that tomorrow is in the most volatile regime. Data: <code>c1_path.csv</code>.")
-figs = dict(flow=flow, cloud=cloud, a1=a1, a2=a2, a3=a3, b1=b1, b2=b2, b3=b3, c1=c1)
+figs = dict(flow=flow, cloud=cloud, a1=a1, a2=a2, a3=a3, b1=b1, b2=b2, b3=b3, b4=b4, c1=c1)
 def tbl(h, rows): return '<div class="scroll"><table class="num"><thead><tr>' + "".join(f"<th>{x}</th>" for x in h) + "</tr></thead><tbody>" + "".join("<tr>" + "".join(f"<td>{x}</td>" for x in r) + "</tr>" for r in rows) + "</tbody></table></div>"
 N = lambda k, f: fmt(NUM[k], f)
 def a1t():
@@ -173,9 +187,11 @@ def b1t(): return tbl(["Regimes", "Log-likelihood, 2006–2026", "Over one fewer
 def b1r(): return tbl(["Three regimes, mean over folds", "Stay, a day", "Volatility, %", "Mean, % a year"], [[t, N(f"b1.stay.3.{j}", "f3"), N(f"b1.vol.3.{j}", "p1"), N(f"b1.mean.3.{j}", "p1")] for j, t in enumerate(("Calm", "Middle", "Crash"))])
 def b2t(): return tbl(["Covariance", "10: free numbers", "gain ± s.e.", "49: free numbers", "gain ± s.e.", "95: free numbers", "gain ± s.e."],
     [["Full" if m == 0 else f"{m} factor" + "s" * (m > 1)] + [z for n in (10, 49, 100) for z in (([N(f"b2.par.{n}.{m}", "c0"), "0" if m == 0 else N(f"b2.d.{n}.{m}", "c0") + " ± " + N(f"b2.se.{n}.{m}", "c0")]) if f"b2.par.{n}.{m}" in NUM else ["", ""])] for m in (0, 1, 3, 5, 10)])
+def b4t(): return tbl(["Regimes", "Normal", "Student-t", "t over normal ± s.e.", "t: over one fewer ± s.e.", "t: gap between chains"], [[str(k), N(f"b4.tot.n.{k}", "c0"), N(f"b4.tot.t.{k}", "c0"), N(f"b4.d.tn.{k}", "c0") + " ± " + N(f"b4.se.tn.{k}", "c0"), N(f"b4.d.t.{k}", "c0") + " ± " + N(f"b4.se.t.{k}", "c0") if k > 1 else "", N(f"b4.gap.t.{k}", "c0")] for k in range(1, 7)])
+def b4r(): return tbl(["Two regimes, mean over folds", "Average spell, days", "Volatility, %", "ν, median"], [["Student-t, calm", N("b4.spt0", "f0"), N("b4.vol.2.0", "p1"), N("b4.nu.2.0", "d")], ["Student-t, volatile", N("b4.spt1", "f0"), N("b4.vol.2.1", "p1"), N("b4.nu.2.1", "d")], ["Normal, calm", N("b4.spn0", "f0"), N("b1.vol.2.0", "p1"), ""], ["Normal, volatile", N("b4.spn1", "f0"), N("b1.vol.2.1", "p1"), ""]])
 def c1t(): return tbl(["Rule", "Return, % a year", "Volatility, %", "Sharpe, gross", "Sharpe, net", "Worst drawdown, %", "Turnover a year", "Cash, %"], [[RL[k], N(f"c1.ret.{k}", "p1"), N(f"c1.vol.{k}", "p1"), N(f"c1.gross.{k}", "f2"), N(f"c1.net.{k}", "f2"), N(f"c1.dd.{k}", "p0"), N(f"c1.to.{k}", "f1"), N(f"c1.cash.{k}", "p0")] for k in RL])
 def c1f(): return tbl(["Net Sharpe by fold"] + ["2006–09", "2010–13", "2014–17", "2018–21", "2022–26"], [[RL[k]] + [N(f"c1.net.{k}.{y}", "f2") for y in (2006, 2010, 2014, 2018, 2022)] for k in RL])
-tables = dict(a1=a1t, a3=a3t, b1=b1t, b1r=b1r, b2=b2t, c1=c1t, c1f=c1f)
+tables = dict(a1=a1t, a3=a3t, b1=b1t, b1r=b1r, b2=b2t, b4=b4t, b4r=b4r, c1=c1t, c1f=c1f)
 SRC = [("bhmm.q", "the library", ""), ("dump.q", "every lab, and the comparison", ""), ("mirror.py", "the same in NumPy", "py")]
 WJ = "{\u2060{"
 def main():

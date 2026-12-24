@@ -24,6 +24,7 @@ def prior(n, K, stay=STAY):
 
 # ---------- one sweep, over D chains at once ----------
 def loglik(P, r):
+    if "nu" in P: return tloglik(P, r)
     n = r.shape[1]; out = np.empty((len(r), len(P["mu"])))
     for k in range(out.shape[1]):
         d = r - P["mu"][k]; Si = np.linalg.inv(P["S"][k])
@@ -70,7 +71,8 @@ def init(r, q):
     off = .05 / max(K - 1, 1); A = np.ones((1, 1)) if K == 1 else off + (.95 - off) * np.eye(K)
     return dict(pi=np.full(K, 1 / K), A=A, mu=np.array(mu), S=np.array(S), s=g)
 def order(P):
-    o = np.argsort([np.trace(S) for S in P["S"]], kind="stable")
+    o = np.argsort([np.trace(S) for S in P["S"]] * (P["nu"] / (P["nu"] - 2) if "nu" in P else np.ones(len(P["pi"]))), kind="stable")
+    if "nu" in P: P = dict(P, S=P["S"]); return dict(pi=P["pi"][o], A=P["A"][np.ix_(o, o)], mu=P["mu"][o], S=P["S"][o], nu=P["nu"][o], s=np.argsort(o)[P["s"]])
     return dict(pi=P["pi"][o], A=P["A"][np.ix_(o, o)], mu=P["mu"][o], S=P["S"][o], s=np.argsort(o)[P["s"]])
 def run(gs, prs, rs, Ps, n, b, f):
     """n sweeps of every chain; f(draw, sorted) kept after b. Returns one list per chain."""
@@ -213,11 +215,38 @@ def fsweeps(gs, prs, rs, Ps):
                         S=np.array([b @ b.T + np.diag(d) for _, b, d in q]), s=s))
     return out
 
+# ---------- Student-t regimes: a scale for every day, a tail weight for every regime ----------
+NU = np.array([3, 4, 5, 6, 8, 10, 14, 20, 30, 50])
+def lgam(x):
+    """.mc.lgam: Stirling's series, shifted up to x >= 7"""
+    if x < 7: return lgam(x + 1) - math.log(x)
+    return (x - .5) * math.log(x) - (x - (.5 * math.log(2 * math.pi) + (1 / (12 * x) - (1 / (360 * x ** 3) - 1 / (1260 * x ** 5)))))
+def tcon(n, v): return lgam(.5 * (v + n)) - (lgam(.5 * v) + .5 * n * math.log(math.pi * v))
+def maha(r, m, S): d = r - m; return ((d @ np.linalg.inv(S)) * d).sum(1)
+def tloglik(P, r):
+    n = r.shape[1]; return np.stack([tcon(n, v) - (np.log(np.diag(np.linalg.cholesky(S))).sum() + .5 * (v + n) * np.log(1 + maha(r, m, S) / v)) for m, S, v in zip(P["mu"], P["S"], P["nu"])], 1)
+def tpost(pr, x, w):
+    k = pr["k"] + w.sum(); m = (pr["k"] * pr["m"] + w @ x) / k
+    return dict(m=m, k=k, nu=pr["nu"] + len(x), S=pr["S"] + (x * w[:, None]).T @ x + pr["k"] * np.outer(pr["m"], pr["m"]) - k * np.outer(m, m))
+def tdraw(g, pr, x, mu, S):
+    """nu with the scales integrated out, then the scales, then (mu, S) from the weighted days"""
+    T, n = x.shape; q = maha(x, mu, S); l = np.array([T * tcon(n, v) - .5 * (v + n) * np.log(1 + q / v).sum() for v in NU])
+    v = NU[pick(np.exp(l - l.max())[None], g.u(1))[0]]; w = chi2(g, np.full(T, v + n)) / (v + q) if T else np.zeros(0)
+    return (*niw(g, tpost(pr, x, w)), v)
+def tsweeps(gs, prs, rs, Ps):
+    L = np.stack([loglik(P, r) for P, r in zip(Ps, rs)], 1); S = paths(gs, Ps[0]["pi"], np.array([P["A"] for P in Ps]), L); out = []
+    for i, (g, pr, r, P) in enumerate(zip(gs, prs, rs, Ps)):
+        s = S[:, i]; A = trans(g, pr["al"], s); q = [tdraw(g, pr, r[s == k], P["mu"][k], P["S"][k]) for k in range(len(P["pi"]))]
+        out.append(dict(pi=P["pi"], A=A, mu=np.array([a[0] for a in q]), S=np.array([a[1] for a in q]), nu=np.array([a[2] for a in q]), s=s))
+    return out
+def tinit(P): return dict(P, nu=np.full(len(P["pi"]), 10))
+def tcov(P): return dict(P, S=P["S"] * (P["nu"] / (P["nu"] - 2))[:, None, None]) if "nu" in P else P
+
 # ---------- the score: tomorrow's density, averaged over the draws, one day at a time ----------
 QS = {1: [], 2: [.8], 3: [.6, .9], 4: [.5, .8, .95], 5: [.4, .7, .85, .95], 6: [.35, .6, .75, .87, .95]}
 def chain(gs, prs, rs, Ps, n, b, thin):
     """draws kept every `thin` sweeps after b; the factor sweep where the prior has factors"""
-    sw = fsweeps if "fm" in prs[0] else sweeps; out = [[] for _ in gs]
+    sw = fsweeps if "fm" in prs[0] else tsweeps if "t" in prs[0] else sweeps; out = [[] for _ in gs]
     for i in range(n):
         Ps = sw(gs, prs, rs, Ps)
         if i >= b and (i - b + 1) % thin == 0: [o.append(order(P)) for o, P in zip(out, Ps)]
@@ -264,6 +293,31 @@ def b2():
             z = SC[m] - SC[0]; w = len(z) // 21; put(f"b2.d.{n0}.{m}", z.sum(), .1); put(f"b2.se.{n0}.{m}", z[:21 * w].reshape(w, 21).sum(1).std(ddof=1) * w ** .5, .1)
         rows += [(str(n), str(m), SC[m].sum(), (SC[m] - SC[0]).mean() / n) for m in ms]
     csv("b2_scores", ["names", "factors", "ll", "gain"], rows)
+
+def b4():
+    """Student-t regimes: first on a known truth, then one to six of them against as many normal ones, two chains each"""
+    g = Rng(100); st, x = hm.sim(g, 5040); st, x = st[:TIN], x[:TIN]; m = hm.MU[st] / YR; vt = np.array([5, 10]); g = Rng(6000)
+    y = m + (x - m) * np.sqrt((vt[st] - 2) / chi2(g, vt[st]))[:, None]; pr = dict(prior(N, 2), t=1)       # the same covariances, t tails
+    X = chain([Rng(6001), Rng(6002)], [pr] * 2, [y, x], [tinit(init(z, [.8])) for z in (y, x)], 1200, 200, 1)
+    for D, tag in zip(X, ("t", "n")):
+        V = np.array([P["nu"] for P in D])
+        for j in (0, 1): b_ = qt([.05, .5, .95], V[:, j]); [put(f"b4.nu{j}.{q}.{tag}", z, 0) for q, z in zip(("lo", "med", "hi"), b_)]
+        Q = np.array([summ(tcov(P)) for P in D]); b_ = qt([.05, .95], Q); [put(f"b4.vol{j}.{q}.{tag}", b_[i, 2 + j]) for j in (0, 1) for i, q in enumerate(("lo", "hi"))]
+    d, nm, r = returns(10); fo = folds(d); R = [r[a:b] for a, b, _ in fo]; SC = {}; rows = []
+    for K in KS:
+        for kd in ("n", "t"):
+            p_ = prior(10, K); p_ = dict(p_, t=1) if kd == "t" else p_; Ps = [init(z, QS[K]) for z in R]; Ps = [tinit(P) for P in Ps] if kd == "t" else Ps; F = []; Q = []
+            for c in (0, 1):
+                X = chain([Rng(6100 + 1000 * c + 100 * (kd == "t") + 10 * K + i) for i in range(5)], [p_] * 5, R, Ps, 1000, 200, 8); Q += X
+                F.append([fdens(X[i], r[b - 252:e], 252) for i, (_, b, e) in enumerate(fo)])
+            one = [sum(lme(f).sum() for f in Fc) for Fc in F]; z = [lme(np.c_[F[0][i], F[1][i]]) for i in range(5)]; SC[kd, K] = z; tot = sum(a.sum() for a in z)
+            put(f"b4.tot.{kd}.{K}", tot, 1e-2); put(f"b4.gap.{kd}.{K}", abs(one[0] - one[1]), 1e-2); rows.append((kd, str(K), tot, *one))
+            if kd == "t": W = np.array([np.r_[P["nu"], summ(tcov(P))] for D in Q for P in D]); [(put(f"b4.nu.{K}.{j}", qt([.5], W[:, j])[0], 0), put(f"b4.stay.{K}.{j}", W[:, K + j].mean()), put(f"b4.vol.{K}.{j}", W[:, 2 * K + j].mean())) for j in range(K)]
+        print(f"   {K} {time.strftime('%X')}", flush=True)
+    def cmp(tag, a, b): z = np.concatenate(SC[a]) - np.concatenate(SC[b]); w = len(z) // 21; put(f"b4.d.{tag}", z.sum(), 1e-2); put(f"b4.se.{tag}", z[:21 * w].reshape(w, 21).sum(1).std(ddof=1) * w ** .5, 1e-2); put(f"b4.win.{tag}", sum(p.sum() > q.sum() for p, q in zip(SC[a], SC[b])), 0)
+    for K in KS: cmp(f"tn.{K}", ("t", K), ("n", K))
+    for K in KS[1:]: cmp(f"t.{K}", ("t", K), ("t", K - 1)); cmp(f"n.{K}", ("n", K), ("n", K - 1))
+    csv("b4_scores", ["kind", "K", "ll", "chain1", "chain2"], rows)
 
 def lastp(Ds, r):
     """each draw's filter on the last day of r, started 252 days earlier; D x K"""
@@ -326,7 +380,7 @@ def c1():
     Wt["equal"] = np.tile(np.r_[np.full(10, .1), 0], (len(ds), 1)); st = np.array(ds) + 1; ln = np.diff(np.r_[st, len(r)]); yrs = (len(r) - T0) / YR; put("c1.fits", sum(J), 0); put("c1.trades", len(ds), 0); put("c1.years", yrs); put("c1.iters", np.mean(its), .5)
     x = {}
     for k in C1R:
-        g = (np.repeat(Wt[k], ln, 0) * R[T0:]).sum(1); tr = np.abs(np.diff(Wt[k], axis=0)).sum(1); c = np.zeros(len(g)); c[st[1:] - T0] = hm.BPS * tr; x[k] = g - c
+        g = (np.repeat(Wt[k], ln, 0) * R[T0:]).sum(1); tr = np.abs(np.diff(Wt[k][:, :10], axis=0)).sum(1); c = np.zeros(len(g)); c[st[1:] - T0] = hm.BPS * tr; x[k] = g - c
         for a, v in (("gross", hm.sharpe(g)), ("net", hm.sharpe(x[k])), ("ret", YR * x[k].mean()), ("vol", YR ** .5 * x[k].std(ddof=1)), ("dd", hm.maxdd(x[k])), ("to", tr.sum() / yrs), ("cash", Wt[k][:, 10].mean())): put(f"c1.{a}.{k}", v, 1e-4)
         for f, (_, a, b) in enumerate(fo): put(f"c1.net.{k}.{FOLDS[f]}", hm.sharpe(x[k][a - T0:b - T0]), 1e-4)
     for a, b in (("em", "one"), ("bayes", "one"), ("bayes", "em"), ("bayes", "equal"), ("risk", "one"), ("risk", "bayes"), ("risk", "equal")):
@@ -347,7 +401,7 @@ def c2():
     al, _ = forward(X[0]["pi"], A, np.stack([loglik(P, w) for P in X], 1)); f = lme(fdens(X, w, 252)); on, sc = [], []; t0 = time.perf_counter()
     for y in w[252:]: p, l = updall(C, p, y); on.append(p); sc.append(l)
     us = 1e6 * (time.perf_counter() - t0) / 252; put("c2.draws", len(X), 0); put("c2.maxp", np.abs(np.array(on) - al[252:]).max(), 1e-10); put("c2.maxl", np.abs(np.array(sc) - f).max(), 1e-9); put("c2.ll", sum(sc), 1e-4); put("c2.us", us, None)
-LABS = dict(A1=lambda: a1(worlds()), A2=lambda: a2(worlds()), A3=lambda: a3(worlds()), B1=b1, B2=b2, B3=b3, C1=c1, C2=c2)
+LABS = dict(A1=lambda: a1(worlds()), A2=lambda: a2(worlds()), A3=lambda: a3(worlds()), B1=b1, B2=b2, B3=b3, B4=b4, C1=c1, C2=c2)
 def worlds():
     W = [hm.sim(Rng(100 + w), 5040) for w in range(20)]; return [(s[:TIN], r[:TIN]) for s, r in W]
 def main():

@@ -38,7 +38,7 @@ cd ~/Code/bayes-hmm && python3 build.py    # redraw index.html from the CSVs
 
 | File | What it is |
 |---|---|
-| `bhmm.q` | The library, `.bh`: FFBS, the sweep, factor covariances, French's files, the score, the one-bar update |
+| `bhmm.q` | The library, `.bh`: FFBS, the sweep, factor covariances, Student-t regimes, French's files, the score, the one-bar update |
 | `dump.q` | The labs in q, with PASS or FAIL against the mirror |
 | `mirror.py` | `bhmm.q` and the labs in NumPy, on the same random stream |
 | `build.py`, `doc/` | The page |
@@ -52,6 +52,7 @@ cd ~/Code/bayes-hmm && python3 build.py    # redraw index.html from the CSVs
 | B1 | How many regimes, by predictive log-likelihood on real returns? |
 | B2 | A factor covariance inside each regime, on 10, 49 and 95 portfolios |
 | B3 | Weights with both error bars |
+| B4 | Student-t regimes: how many of the extra regimes were only fat tails? |
 | C1 | Walk forward from 2006: refit every four weeks, filter daily, pay costs |
 | C2 | Every draw's filter, one bar at a time |
 

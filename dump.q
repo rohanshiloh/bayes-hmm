@@ -107,6 +107,29 @@ K3:3;                                                            / the number of
     .d.put["b3.ptcash.",tag;pt 10]; rw}[sol;d;r;nm];
   .d.csv["b3_bands";`date`kind`name`point`mean`lo`hi`held;flip raze one'[til 3;("calm";"now";"crash");20171229 20261030 20200320]];};
 
+/ ── B4: Student-t regimes: a known truth, then one to six of them against as many normal ones ──
+.d.b4:{[] .hm.s:100; w:.hm.sim 5040; st:TIN#w`s; x:TIN#w`r; vt:5 10 st; m:.hm.MU[st]%.hm.YR; .hm.s:6000;
+  y:m+(x-m)*sqrt (vt-2)%.bh.chi2 vt; pr:.bh.tprior[10;2;.bh.STAY];                / the same covariances, t tails
+  {[pr;z;sd;tag] .hm.s:sd; D:.bh.chain[pr;z;.bh.tinit .bh.init[z;enlist 0.8];1200;200;1]; V:D`nu; Q:.bh.sum each .bh.tcov each D;
+    {[V;Q;tag;j] n:string j; .d.put'[("b4.nu",n),/:(".lo.";".med.";".hi."),\:tag;q3 V[;j]];
+      .d.put'[("b4.vol",n),/:(".lo.";".hi."),\:tag;q2 Q[;2+j]]}[V;Q;tag] each 0 1}[pr]'[(y;x);6001 6002;(enlist "t";enlist "n")];
+  a:.bh.returns 10; r:a 2; fo:.bh.folds a 0; KS:1+til 6;
+  one:{[r;fo;kd;K] pr:($[kd="t";.bh.tprior;.bh.prior])[10;K;.bh.STAY];
+    G:{[r;kd;K;pr;c;i;f] .hm.s:6100+(1000*c)+(100*kd="t")+(10*K)+i; x:r f[0]+til TIN; P:.bh.init[x;.bh.QS K];
+      Ds:.bh.chain[pr;x;$[kd="t";.bh.tinit P;P];1000;200;8]; F:.bh.dens[Ds;r (f[1]-252)+til 252+f[2]-f 1;252];
+      (F;sum .bh.lme F;$[kd="t";(`float$Ds`nu),'.bh.sum each .bh.tcov each Ds;()])}[r;kd;K;pr];
+    A:G[0]'[til 5;fo]; B:G[1]'[til 5;fo]; z:{.bh.lme x,y}'[A[;0];B[;0]]; k:kd,".",string K;      / both chains' draws, pooled
+    ct:(sum A[;1];sum B[;1]); .d.put'[("b4.tot.";"b4.gap."),\:k;(sum sum each z;abs ct[0]-ct 1)];
+    if[kd="t"; W:raze A[;2],B[;2]; {[W;K;j] n:string[K],".",string j;
+      .d.put'[("b4.nu.";"b4.stay.";"b4.vol."),\:n;(first .mc.qt[enlist 0.5;W[;j]];avg W[;K+j];avg W[;j+2*K])]}[W;K] each til K];
+    (z;ct)}[r;fo];
+  N:KS!one["n"] each KS; S:KS!one["t"] each KS;
+  cmp:{[tag;u;v] z:raze u-v; .d.put'[("b4.d.";"b4.se.";"b4.win."),\:tag;(sum z;.d.se z;sum (sum each u)>sum each v)]};
+  {[cmp;N;S;K] cmp["tn.",string K;S[K]0;N[K]0]}[cmp;N;S] each KS;
+  {[cmp;N;S;K] cmp["t.",string K;S[K]0;S[K-1]0]; cmp["n.",string K;N[K]0;N[K-1]0]}[cmp;N;S] each 1_KS;
+  g:{[M;K] (sum sum each M[K]0),M[K]1}; v:raze {[g;N;S;K] (g[N;K];g[S;K])}[g;N;S] each KS;
+  .d.csv["b4_scores";`kind`K`ll`chain1`chain2;(12#`n`t;raze 2#'KS),flip v];};
+
 / ── C1: walk forward: refit every four weeks, filter daily, trade weekly, pay 20 bp ──
 / a model's moments for each decision day: weights p over its draws and regimes
 .d.mom:{[Q;w;ix] A:Q`A; al:{[w;ix;P] .bh.day[P;w][0] ix}[w;ix] each Q; q:al mmu' A;     / draws x days x regimes
@@ -123,7 +146,7 @@ K3:3;                                                            / the number of
   m1:raze B[;2]; mb:raze B[;4];
   W:`one`em`bayes`risk`equal!(bk m1;bk raze B[;3];bk mb;bk flip (m1[;0];mb[;1]);count[ds]#enlist (10#0.1),0f);
   st:1+ds; ln:1_deltas st,n; yr:(n-T0)%.hm.YR; .d.put'[("c1.fits";"c1.trades";"c1.years";"c1.iters");(count B;count ds;yr;avg B[;7])];
-  x:{[R;T0;st;ln;yr;fo;k;w] g:sum each R*w where ln; tr:sum each abs 1_deltas w; h:g-@[count[g]#0f;(1_st)-T0;:;.hm.BPS*tr]; s:string k;
+  x:{[R;T0;st;ln;yr;fo;k;w] g:sum each R*w where ln; tr:sum each abs 10#/:1_deltas w; h:g-@[count[g]#0f;(1_st)-T0;:;.hm.BPS*tr]; s:string k;
     .d.put'[("c1.gross.";"c1.net.";"c1.ret.";"c1.vol.";"c1.dd.";"c1.to.";"c1.cash."),\:s;
       (.hm.sr g;.hm.sr h;.hm.YR*avg h;(sqrt .hm.YR)*sdev h;.hm.dd h;(sum tr)%yr;avg w[;10])];
     {[h;T0;s;y;f] .d.put["c1.net.",s,".",string y;.hm.sr h (f[1]-T0)+til f[2]-f 1]}[h;T0;s]'[.bh.FOLDS;fo]; h}[R;T0;st;ln;yr;fo]'[key W;value W];
@@ -152,7 +175,7 @@ K3:3;                                                            / the number of
   b:l where l like "FAIL*"; if[count b; -1 b];
   -1 k," · ",string[sum l like "PASS*"]," pass, ",string[count b]," fail · ",string[`long$1e-9*`long$.z.p-t0]," s";
   count b};
-.d.LABS:("A1";"A2";"A3";"B1";"B2";"B3";"C1";"C2");
+.d.LABS:("A1";"A2";"A3";"B1";"B2";"B3";"B4";"C1";"C2");
 / compares the CSVs afresh, so a new bench/expected needs no lab run again. The log says which labs q has run, and any error
 .d.check:{[] l:raze {[k] f:hsym `$"bench/numbers/",k,".log"; if[()~key f; :enlist "FAIL  ",k," has not been run"];
     e:read0 f; .d.cmp[k],e where e like "FAIL  ",k," '*"} each .d.LABS;

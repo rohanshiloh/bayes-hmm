@@ -42,11 +42,15 @@ if[not `hm in key `; system"l hmm.q"];
   ix:(where raze (til n)>\:til n),(n+1)*til n;
   Z:(.mc.chol po`S) mmu flip inv n cut @[(n*n)#0f;ix;:;l,d];
   (po[`m]+(Z mmu .hm.nrm n)%sqrt po`k; Z mmu flip Z)};
-/ P -> P: path, then A, then each regime in turn. The path is kept in P`s. A prior with `fm runs the factor sweep.
-.bh.sweep:{[pr;r;P] s:.bh.path[P;.hm.ll[P;r]]; K:count P`pi; A:.bh.trans[pr`al;s];
+/ P -> P: path, then A, then each regime in turn. The path is kept in P`s. A prior with `fm runs the factor sweep,
+/ one with `t the Student-t sweep.
+.bh.sweep:{[pr;r;P] s:.bh.path[P;.bh.ll[P;r]]; K:count P`pi; A:.bh.trans[pr`al;s];
   if[`fm in key pr;
     g:{[pr;r;s;P;k] .bh.fdraw[pr;r where s=k;P[`mu]k;P[`B]k;P[`d]k]}[pr;r;s;P] each til K;
     :`pi`A`mu`S`s`B`d!(P`pi;A;g[;0];{(x[1] mmu flip x 1)+x[2]*.mc.eye count x 2} each g;s;g[;1];g[;2])];
+  if[`t in key pr;
+    g:{[pr;r;s;P;k] .bh.tdraw[pr;r where s=k;P[`mu]k;P[`S]k]}[pr;r;s;P] each til K;
+    :`pi`A`mu`S`s`nu!(P`pi;A;g[;0];g[;1];s;g[;2])];
   g:{[pr;r;s;k] .bh.niw .bh.post[pr;r where s=k]}[pr;r;s] each til K;
   `pi`A`mu`S`s!(P`pi;A;g[;0];g[;1];s)};
 
@@ -65,6 +69,28 @@ if[not `hm in key `; system"l hmm.q"];
   d:sq%.bh.chi2 n#T+pr`fnu; C:M+(.mc.chol[V] mmu (m+1;n)#.hm.nrm n*m+1)*\:sqrt d;
   (C 0;flip 1_C;d)};
 
+/ ── Student-t regimes ──────────────────────────────────────────────────────────
+/ r | s=k ~ t with nu degrees of freedom: normal given a scale for the day, r | w ~ N(mu;S%w), w ~ gamma(nu%2)%nu%2.
+/ nu is whole and on a grid, so that w is a chi-square with whole degrees of freedom. The covariance is S*nu%nu-2.
+.bh.NU:3 4 5 6 8 10 14 20 30 50;
+.bh.tprior:{[n;K;stay] .bh.prior[n;K;stay],enlist[`t]!enlist 1b};
+.bh.tinit:{[P] P,enlist[`nu]!enlist (count P`pi)#10};
+.bh.tcov:{[P] P[`S]:P[`S]*P[`nu]%-2+P`nu; P};
+.bh.tcon:{[n;v] (.mc.lgam 0.5*v+n)-(.mc.lgam 0.5*v)+0.5*n*log .mc.pi*v};
+.bh.maha:{[r;m;S] d:r-\:m; sum each d*d mmu inv S};
+.bh.tll:{[P;r] n:count first r;
+  flip {[r;n;m;S;v] .bh.tcon[n;v]-(sum log .hm.dg .mc.chol S)+0.5*(v+n)*log 1+.bh.maha[r;m;S]%v}[r;n]'[P`mu;P`S;P`nu]};
+.bh.ll:{[P;r] $[`nu in key P;.bh.tll[P;r];.hm.ll[P;r]]};
+/ .bh.post with a weight w for every day
+.bh.tpost:{[pr;x;w] n:count pr`m; T:count x; k:(pr`k)+sum w; m:((pr[`k]*pr`m)+$[T;sum x*w;n#0f])%k;
+  S:(pr`S)+$[T;flip[x*w] mmu x;(n;n)#0f]+(pr[`k]*(pr`m)*\:pr`m)-k*m*\:m;
+  `m`k`nu`S!(m;k;T+pr`nu;S)};
+/ nu from its grid with the scales integrated out, then the scales given nu, then (mu;S) from the weighted days
+.bh.tdraw:{[pr;x;mu;S] T:count x; n:count mu; q:$[T;.bh.maha[x;mu;S];0#0f];
+  l:{[q;T;n;v] (T*.bh.tcon[n;v])-0.5*(v+n)*sum log 1+q%v}[q;T;n] each .bh.NU;
+  v:.bh.NU first .bh.pick[enlist each exp l-max l;.hm.u 1]; w:$[T;(.bh.chi2 T#v+n)%v+q;0#0f];
+  .bh.niw[.bh.tpost[pr;x;w]],v};
+
 / ── a chain ────────────────────────────────────────────────────────────────────
 / a start that knows nothing: days cut by the size of the average move, at the quantiles q
 .bh.init:{[r;q] a:abs avg each r; c:(asc a) floor q*count a; g:`long$$[count q;sum a>/:c;count[a]#0]; K:1+count q;
@@ -72,7 +98,7 @@ if[not `hm in key `; system"l hmm.q"];
   `pi`A`mu`S`s!(K#1%K;$[K=1;1 1#1f;(0.05%K-1)+(0.95-0.05%K-1)*.mc.eye K];m[;0];m[;1];g)};
 / the calmest regime first. The prior treats all regimes alike, so sorting each draw afterwards gives exactly the
 / posterior under the constraint vol_0 < vol_1 < ...: the ordering and the relabelling are one method.
-.bh.ord:{[P] o:iasc {sum .hm.dg x} each P`S; if[o~til count o; :P];
+.bh.ord:{[P] o:iasc ({sum .hm.dg x} each P`S)*$[`nu in key P;(P`nu)%-2+P`nu;1f]; if[o~til count o; :P];
   k:key[P] except `A`s; P[k]:P[k]@\:o; P[`A]:P[`A][o;o]; if[`s in key P; P[`s]:(iasc o) P`s]; P};
 / n sweeps from P, the first b dropped, each draw sorted. A table: one row a draw, columns pi A mu S s.
 .bh.run:{[pr;r;P;n;b] .bh.ord each b _ .bh.sweep[pr;r]\[n;P] 1+til n};
@@ -109,7 +135,7 @@ if[not `hm in key `; system"l hmm.q"];
 
 / ── the score: tomorrow's density, averaged over the draws, a day at a time ───────
 / a draw's filter over r, and log p(r_t | the days before): one number a day
-.bh.day:{[P;r] L:.hm.ll[P;r]; f:.hm.fwd[P;L]; (f`al;(log f`c)+max each L)};
+.bh.day:{[P;r] L:.bh.ll[P;r]; f:.hm.fwd[P;L]; (f`al;(log f`c)+max each L)};
 .bh.dens:{[Ds;r;T0] {[r;T0;P] T0 _ .bh.day[P;r] 1}[r;T0] each Ds};  / D x days
 .bh.lme:{[X] m:max X; m+log avg exp X-\:m};                         / log of the mean of the densities, a day
 .bh.lastp:{[Ds;r] {[x;P] last .bh.day[P;x] 0}[-252#r] each Ds};     / each draw's filter on the last day of r
