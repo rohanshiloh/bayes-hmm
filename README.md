@@ -1,11 +1,19 @@
 # Bayesian Weights with a Hidden State
 
-**Gibbs Sampling and FFBS for Regime Portfolios in q/KDB+**, the fourth paper after
-[Weights in Motion](https://rohanshiloh.github.io/port-opt-stack/),
-[Weights with Error Bars](https://rohanshiloh.github.io/bayes-portfolio/) and
-[Weights with a Hidden State](https://rohanshiloh.github.io/hmm-portfolio/).
+**Gibbs Sampling and FFBS for Regime Portfolios in q/KDB+**, Part IV of the Weights Quartet.
 
 **Read it:** <https://rohanshiloh.github.io/bayes-hmm/>
+
+## The Weights Quartet
+
+Four papers on portfolios in q/KDB+. This repo is Part IV.
+
+| | Paper | What it adds | Repo |
+|---|---|---|---|
+| I | [Weights in Motion](https://rohanshiloh.github.io/port-opt-stack/) | intraday optimisation on OSQP, re-solved as fills arrive | [port-opt-stack](https://github.com/rohanshiloh/port-opt-stack) |
+| II | [Weights with Error Bars](https://rohanshiloh.github.io/bayes-portfolio/) | Bayesian estimates of returns and covariance, and error bars on the weights | [bayes-portfolio](https://github.com/rohanshiloh/bayes-portfolio) |
+| III | [Weights with a Hidden State](https://rohanshiloh.github.io/hmm-portfolio/) | regime-switching portfolios with hidden Markov models | [hmm-portfolio](https://github.com/rohanshiloh/hmm-portfolio) |
+| IV | [Bayesian Weights with a Hidden State](https://rohanshiloh.github.io/bayes-hmm/) | a Bayesian HMM sampled by Gibbs and FFBS, on Ken French's daily returns | [bayes-hmm](https://github.com/rohanshiloh/bayes-hmm) |
 
 ## Data
 
