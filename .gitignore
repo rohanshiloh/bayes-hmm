@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# This repo: French's files are his to distribute; run output
+.DS_Store
+data/raw/
+bench/numbers/*.out

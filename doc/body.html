@@ -1,0 +1,265 @@
+<!--PAGE id="top"-->
+<div class="aibox" role="note">This Article is AI Generated</div>
+<header><div><div class="kicker">The fourth, after Weights with a Hidden State</div><h1>Bayesian Weights with a Hidden State</h1><span class="subbox">Gibbs Sampling and FFBS for Regime Portfolios in <span class="g">q/KDB+</span></span>
+<div class="byline"><a href="mailto:rohanshiloh@outlook.com" style="color:inherit;text-decoration:none">rohanshiloh@outlook.com</a></div></div>
+<div class="meta">KDB-X Community Edition<br>~/Code/bayes-hmm<br>10, 49 and 95 portfolios · 1995 to 2026<br><button class="btn" id="themebtn" type="button">Theme: auto</button></div></header>
+<p class="abstract">Every lab in the trilogy was scored against a known truth. This paper takes it away. On thirty years of real daily returns, a hidden Markov model is sampled instead of fitted: whole regime paths and the parameters are drawn together, so every number comes with an error bar. With no truth to check against, models are compared on how well they predict the next four years. By that measure regimes are worth a great deal: three regimes score {{b1.gain3 c0}} log-likelihood points above one normal over twenty-one years, and on 95 portfolios a ten-factor covariance beats a full one by {{b2.d.100.10 c0}}. The portfolio does not follow. Walked forward with costs, the three-regime book has a net Sharpe ratio of {{c1.net.bayes f2}}, against {{c1.net.one f2}} for one normal and {{c1.net.equal f2}} for equal weights. The model knows tomorrow's risk and does not know tomorrow's mean.</p>
+<nav class="toc" id="contents" aria-label="Contents">
+<div><h4><a href="#slowly">Explained Slowly</a></h4><ol><li><a href="#s-cloud"><span class="tn">①</span>From One Path to a Cloud</a></li><li><a href="#s-length"><span class="tn">②</span>How Long Is a Regime?</a></li><li><a href="#s-score"><span class="tn">③</span>Scoring Without a Truth</a></li></ol></div>
+<div><h4><a href="#why">Why Bayesian</a></h4><ol><li><a href="#w-point"><span class="tn">1</span>A Point Hides Two Things</a></li><li><a href="#w-summits"><span class="tn">2</span>The Twin Summits</a></li></ol></div>
+<div><h4><a href="#model">The Model</a></h4><ol><li><a href="#m-prior"><span class="tn">1</span>Priors</a></li><li><a href="#m-ffbs"><span class="tn">2</span>Drawing a Path</a></li><li><a href="#m-sweep"><span class="tn">3</span>The Rest of the Sweep</a></li><li><a href="#m-labels"><span class="tn">4</span>Labels</a></li><li><a href="#m-factor"><span class="tn">5</span>Factors in a Regime</a></li><li><a href="#m-score"><span class="tn">6</span>The Score</a></li></ol></div>
+<div><h4><a href="#run">Run It</a></h4><ol><li><a href="#r-data"><span class="tn">01</span>The Data</a></li><li><a href="#r-run"><span class="tn">02</span>The Commands</a></li><li><a href="#r-checks"><span class="tn">03</span>The Checks</a></li></ol></div>
+<div><h4><a href="#labs">Labs: the Sampler</a></h4><ol><li><a href="#lab-a1"><span class="tn">A1</span>A Known Truth</a></li><li><a href="#lab-a2"><span class="tn">A2</span>The Twin Summits</a></li><li><a href="#lab-a3"><span class="tn">A3</span>Does It Mix?</a></li></ol></div>
+<div><h4><a href="#lab-b1">Labs: Real Returns</a></h4><ol><li><a href="#lab-b1"><span class="tn">B1</span>How Many Regimes?</a></li><li><a href="#lab-b2"><span class="tn">B2</span>10 Names to 95</a></li><li><a href="#lab-b3"><span class="tn">B3</span>Both Error Bars</a></li></ol></div>
+<div><h4><a href="#lab-c1">Labs: in Use</a></h4><ol><li><a href="#lab-c1"><span class="tn">C1</span>Walk Forward</a></li><li><a href="#lab-c2"><span class="tn">C2</span>One Bar at a Time</a></li></ol></div>
+<div><h4><a href="#wrong">Lessons</a></h4><ol><li><a href="#wrong"><span class="tn">·</span>Ten Ways It Goes Wrong</a></li><li><a href="#rules"><span class="tn">·</span>Five Rules</a></li><li><a href="#next"><span class="tn">→</span>What Comes Next</a></li></ol></div>
+<div><h4><a href="#source">Source</a></h4><ol><li><a href="#source"><span class="tn">q</span>The Code</a></li><li><a href="#references"><span class="tn">¶</span>References</a></li></ol></div>
+</nav>
+
+<!--PAGE id="slowly"-->
+<h2>Explained Slowly</h2>
+<h3 id="s-cloud"><span class="n">①</span>From One Path to a Cloud</h3>
+<p class="lead"><span class="mnote"><b>Who this is for.</b> Anyone who has read <i>Weights with a Hidden State</i>, or who is happy with the idea of a market that switches between moods it does not announce.</span>The last paper pictured a dealer with two coins behind a screen, who swaps them now and then. You see the flips and guess the coin. Baum–Welch found the one set of coins and swap rates that best explains the flips.</p>
+<p>This paper asks a different question. How many <i>other</i> stories explain the flips almost as well? It answers by telling them. Each story is a complete history: which coin was in play on every day, how often the dealer swaps, and what each coin is like. A good story turns up often and a poor one rarely. After a thousand stories, you read off whatever you want to know, as a spread and not a point.</p>
+<!--FIG cloud-->
+<p>The stories agree in the middle of a long spell and disagree at its edges, and that disagreement is the honest answer to "when did it start?".</p>
+<h3 id="s-length"><span class="n">②</span>How Long Is a Regime?</h3>
+<p><span class="mnote"><b>Why spells are hard.</b> Ten years of daily returns are 2,520 observations of a return, but world 0 has only sixteen observations of how long a stressed spell lasts.</span>In world 0 Baum–Welch says a calm spell lasts {{a1.dur0.em f0}} days on average. The truth is 100. The sampler's ninety percent interval runs from {{a1.dur0.lo f0}} to {{a1.dur0.hi f0}} days. The point estimate was not careless. Ten years contain few switches, and an average over a few spells is a rough number, however many days there are.</p>
+<h3 id="s-score"><span class="n">③</span>Scoring Without a Truth</h3>
+<p>Real returns come with no list of true regimes. What they do come with is a next day. So each model states, every evening, how likely it thinks every possible return is tomorrow. When the return arrives, the model is credited with the log of the density it gave it. Add up the credits over years the model never saw, and the larger total wins. The score needs no truth, only patience.</p>
+
+<!--PAGE id="why"-->
+<h2>Why a Bayesian HMM</h2>
+<h3 id="w-point"><span class="n">1</span>A Point Hides Two Things</h3>
+<p class="lead"><span class="mnote"><b>Where the trilogy left off.</b> <i>Error Bars</i> drew μ and Σ, with one regime. <i>Hidden State</i> had regimes, with one estimate of each. Its Lab C1 drew the means only.</span>A weight computed from a fitted regime model rests on two guesses: which regime we are in, and what that regime is like. The filter gives a probability for the first. It treats the second as known. Yet the regime that matters most, the bad one, is the one with the fewest days, so its description is the least certain.</p>
+<p>Sampling carries both. Each draw has its own transition matrix, means and covariances, and its own filter over the same returns. Average over the draws and both kinds of doubt are in the answer.</p>
+<h3 id="w-summits"><span class="n">2</span>The Twin Summits</h3>
+<p><span class="mnote"><b>What was expected.</b> The plan for this paper said that a sampler would walk between the summits. Lab A2 checked, and on ten years of data it does not.</span>Lab A4 of the last paper drew a likelihood with two equal summits: the same model, with the names of its states exchanged. EM climbs one and never mentions the other. A sampler is supposed to visit both, in which case the average of "state 0's volatility" is an average over two different things and means nothing. This is <i>label switching</i>.</p>
+<p>What happens depends on the pass between the summits. On a year or two of data the pass is shallow, and the sampler crosses it hundreds of times. On ten years the pass is about {{a2.gap.2520 f0}} log-likelihood points deep, and in two thousand sweeps it is not crossed once. Neither case is safe. In the first the labels must be sorted before anything is averaged. In the second the chain looks settled only because it is stuck, and nothing in its output says that a second summit exists.</p>
+
+<!--PAGE id="model"-->
+<h2>The Model</h2>
+<h3 id="m-prior"><span class="n">1</span>Priors</h3>
+<p class="lead">The likelihood is the last paper's, with K regimes: \(s_t\) follows a Markov chain with matrix A, and \(r_t \mid s_t = k \sim N(\mu_k, \Sigma_k)\). The priors are</p>
+<p class="eq">\[ A_{k\cdot} \sim \mathrm{Dirichlet}(1, \dots, \underset{k}{19}, \dots, 1), \qquad \Sigma_k \sim \mathrm{IW}(S_0, \nu_0), \qquad \mu_k \mid \Sigma_k \sim N(m_0, \Sigma_k/\kappa_0). \]</p>
+<p><span class="mnote"><b>Reading the 19.</b> It counts as nineteen days on which the regime stayed for each day on which it left. With two regimes that is a prior spell of about twenty days, soon outvoted by data.</span>The second and third are <i>Weights with Error Bars</i>' own: 6% a year for every name, worth 125 days, and 25% volatility with correlation 0.3, worth 10.<!--FN On the real data the returns are in excess of the Treasury bill, so the prior mean is a 6% premium. For a regime with only a few hundred days, 125 days of prior is a strong pull on the mean, which is deliberate: the last paper's rule 3 was to put doubt where the data are thinnest.--> Every regime gets the same prior. That is not laziness. It is what makes the labels meaningless, and §4 depends on it.</p>
+<h3 id="m-ffbs"><span class="n">2</span>Drawing a Path</h3>
+<p>Given the parameters, the whole path can be drawn at once, exactly. Run the filter forward to get \(\alpha_t(k) = P(s_t=k \mid r_1,\dots,r_t)\). Draw the last state from \(\alpha_T\). Then walk back:</p>
+<p class="eq">\[ P(s_t = k \mid s_{t+1} = j, r_1, \dots, r_t) \;\propto\; \alpha_t(k)\, a_{kj}. \]</p>
+<p><span class="mnote"><b>Why not one day at a time?</b> Drawing each \(s_t\) given its two neighbours is also valid, and very slow. Inside a long spell both neighbours vote for no change, so the edges of a spell move a day at a time.</span>This is forward filtering, backward sampling. The backward walk is a loop, but q need not write it as one. For each possible tomorrow j, compute every day's draw in one vector operation. Those are K columns of answers to "if tomorrow is j, today is …", and the walk back is a scan of look-ups.</p>
+<div class="code"><pre>.bh.pick:{[w;u] `long$sum (-1_c)<\:u*last c:sums w};            / w: K weights a day; u: one uniform a day
+.bh.path:{[P;L] u:.hm.u count L; K:count P`pi; if[K=1; :count[L]#0];
+  w:flip .hm.fwd[P;L]`al; J:flip {[w;A;u;j] .bh.pick[w*A[;j];u]}[w;P`A;u] each til K;
+  sT:first .bh.pick[enlist each w[;-1+count u];-1#u];
+  reverse sT,{y x}\[sT;reverse -1_J]};</pre></div>
+<h3 id="m-sweep"><span class="n">3</span>The Rest of the Sweep</h3>
+<p>Given the path, nothing is hidden any more. Count the transitions \(n_{ij}\) and each row of A is Dirichlet with those counts added to its prior. Collect the days of regime k and \((\mu_k, \Sigma_k)\) is <i>Error Bars</i>' normal–inverse-Wishart posterior on those days. Path, A, regimes: that is one Gibbs sweep.</p>
+<p><span class="mnote"><b>Whole numbers.</b> With whole-number priors every gamma shape is a count, so a gamma is a sum of exponentials, −log U added up. It costs more uniforms than a clever sampler and rejects nothing.</span>Every draw is built from the shared Park–Miller stream with no rejection step, so q and NumPy can follow the same chain draw for draw. One might expect rounding to push them apart after thousands of sweeps. It does not, because each sweep sees the last one only through a path of whole numbers: unless a uniform lands within rounding error of a boundary, both programs draw the same path, and the error starts again from zero.</p>
+<h3 id="m-labels"><span class="n">4</span>Labels</h3>
+<p>There are two standard cures for label switching: impose an ordering, such as \(\mathrm{vol}_0 \lt \mathrm{vol}_1\), inside the sampler, or relabel the draws afterwards. With the same prior on every regime they are one method. The posterior is unchanged by exchanging names, so sorting each draw by its total variance gives exactly a draw from the posterior restricted to sorted models. The sampler runs unconstrained and <code>.bh.ord</code> sorts what it returns.</p>
+<h3 id="m-factor"><span class="n">5</span>A Factor Covariance Inside a Regime</h3>
+<p>A full covariance on 95 names has 4,560 free numbers per regime. A regime that holds 200 days cannot support them. So let each regime have m statistical factors, where <i>Weights in Motion</i>'s risk model has dozens of named ones:</p>
+<p class="eq">\[ r_t = \mu_k + B_k f_t + e_t, \qquad f_t \sim N(0, I_m), \quad e_t \sim N(0, \mathrm{diag}\, d_k), \qquad \Sigma_k = B_k B_k^\top + \mathrm{diag}\, d_k. \]</p>
+<p><span class="mnote"><b>Rotation.</b> B and BR give the same Σ for any rotation R, so single loadings mean nothing here. Only Σ is ever used.</span>The sweep gains one step. Draw the factor returns given the loadings; then each name is a separate regression on the same factor returns, so one small matrix inverse serves all the names. The path is still drawn from the full density with the factors integrated out, which keeps the mixing good. q's lines for it are <code>.bh.fdraw</code>.</p>
+<h3 id="m-score"><span class="n">6</span>The Score</h3>
+<p>Fit on 2,520 days. Then, on each later day, let every draw d filter the returns so far and state its density for the next, and average the densities:</p>
+<p class="eq">\[ \text{score} = \sum_t \log \frac1D \sum_{d=1}^{D} p\big(r_t \mid r_{\lt t}, \theta_d\big). \]</p>
+<p>The average is inside the log.<!--FN The draws keep equal weights through the test years. Strict Bayes would reweight them by how well each has predicted so far. That is one line more, but after a few hundred days nearly all the weight sits on one draw, and the score then measures the luck of having that draw in the sample. Equal weights describe a forecaster who refits on a schedule, which is what Lab C1 does.--> A forecaster who admits several possible models is never as badly wrong as the worst of them. On Lab B1's five folds that is worth {{b1.avg.3 c0}} points at three regimes, against the average draw used alone.</p>
+<!--FIG flow-->
+
+<!--PAGE id="run"-->
+<h2>Run It</h2>
+<h3 id="r-data"><span class="n">01</span>The Data</h3>
+<p class="lead"><span class="mnote"><b>Your own HDB.</b> <code>hdb.q</code>, from <i>Weights with Error Bars</i>, turns a partitioned trade table into the same days × names matrix. Everything after <code>.bh.returns</code> takes such a matrix.</span>Kenneth French's daily value-weighted portfolios, less the Treasury bill: 10 industries, 49 industries, and the 10 × 10 sort on size and book-to-market. The labs use {{b1.days c0}} days, from December 1995 to October 2026. Five of the hundred sorted portfolios have days with no return, and they are dropped, which leaves {{b2.n.100 d}}. The files are French's and are not in the repo:</p>
+<div class="code"><pre>cd ~/Code/bayes-hmm && mkdir -p data/raw && cd data/raw && for f in 10_Industry_Portfolios_daily 49_Industry_Portfolios_daily 100_Portfolios_10x10_Daily F-F_Research_Data_Factors_daily; do curl -fLO https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/${f}_CSV.zip; done</pre></div>
+<p class="warn">French rebuilds the history with each release of CRSP. These numbers are from the 202610 files. A later download will move them a little, and the checks against the mirror will then need the mirror run again too.</p>
+<h3 id="r-run"><span class="n">02</span>The Commands</h3>
+<div class="code"><pre>cd ~/Code/bayes-hmm && q dump.q                 # every lab, one after another
+cd ~/Code/bayes-hmm && q dump.q B1              # or one; each lab can have its own process
+cd ~/Code/bayes-hmm && q dump.q check           # gather the logs and count the passes
+cd ~/Code/bayes-hmm && python3 mirror.py        # the NumPy answer, written to bench/expected
+cd ~/Code/bayes-hmm && python3 build.py         # redraw this page from the CSVs</pre></div>
+<h3 id="r-checks"><span class="n">03</span>The Checks</h3>
+<p><span class="mnote"><b>Where these numbers come from.</b> The figures on this page were last filled from: <b>{{engine}}</b>.</span><code>dump.q</code> compares {{nchecks}} numbers with the mirror's. Agreement shows that two programs do the same thing, not that the thing is right.<!--FN The first comparison failed on 147 of them. French prints returns to two decimals, so many days tie for the same average move, and the starting guess cuts the days at a quantile. q's comparison treats two floats as equal when they differ by rounding; NumPy's does not. One day on the other side of the cut starts a different chain. The mirror now allows for rounding too.--> Lab A1 is the test of that: there the truth is known, and ninety percent intervals must hold it about ninety percent of the time.</p>
+
+<!--PAGE id="labs"-->
+<h2>Labs</h2>
+<div class="lab" id="lab-a1"><div><h3><span class="n">A1</span>A Known Truth</h3>
+<p>The last paper's twenty simulated worlds, ten years each, two regimes, ten names. For each: 1,200 sweeps, the first 200 dropped, and a 90% interval for every parameter.</p>
+<p class="notice">Measured: over twenty worlds and ten names, the intervals hold the true volatility {{a1.cov.nameVol0 p0}}% of the time when calm and {{a1.cov.nameVol1 p0}}% when stressed, and the true mean {{a1.cov.nameMean0 p0}}% and {{a1.cov.nameMean1 p0}}%. The majority of the draws names the right state on {{a1.acc p1}}% of days.</p></div>
+<div><div class="code"><pre>q)\l bhmm.q
+q).hm.s:100; w:.hm.sim 5040; r:2520#w`r    / world 0
+q)pr:.bh.prior[10;2;.bh.STAY]
+q).hm.s:500
+q)D:.bh.run[pr;r;.bh.init[r;enlist 0.8];1200;200]
+q)X:.bh.sum each D                         / stay, vol, mean
+q).mc.qt[0.05 0.95] each flip X            / the intervals
+q)avg D`s                                  / P(stress), every day</pre></div></div></div>
+<!--FIG a1-->
+<!--TABLE a1-->
+<p><span class="mnote"><b>Coverage has error bars too.</b> With twenty worlds, a 90% interval lands between 80% and 100% most of the time. The rows that pool ten names have more to go on.</span>The table's last two rows are the point of the paper. The stressed mean is {{a1.mean1.em p0}}% to Baum–Welch and {{a1.mean1.mean p0}}% to the sampler, and the interval runs from {{a1.mean1.lo p0}}% to {{a1.mean1.hi p0}}%. Ten years of daily data do not settle whether stress loses money. The volatilities, from the same days, are known to within a point or two.</p>
+
+<!--PAGE id="lab-a2"-->
+<div class="lab"><div><h3><span class="n">A2</span>The Twin Summits</h3>
+<p>The last paper's two-number model: one return series, means fixed, stay probability fixed at 0.98, two free volatilities. Draw 2,000 sweeps on the first 125, 250, 500, 1,000 and 2,520 days of world 0, and count how often the two volatilities change places. Then run it again with a fair coin exchanging the names after every sweep.</p>
+<p class="notice">Measured: {{a2.flips.125.plain d}} crossings on 125 days, {{a2.flips.250.plain d}} on 250, {{a2.flips.500.plain d}} on 500, {{a2.flips.1000.plain d}} on 1,000, and {{a2.flips.2520.plain d}} on 2,520.</p></div>
+<div><div class="code"><pre>q)x:avg each r; y:250#x
+q).hm.s:950; V:.bh.vrun[y;0.98;0b;0.5 1.5*var y;2000]
+q)sum 1_differ V[;0]>V[;1]                 / crossings
+q)avg sqrt 252*V                           / unsorted: both the same
+q)avg asc each sqrt 252*V                  / sorted</pre></div></div></div>
+<!--FIG a2-->
+<p><span class="mnote"><b>Not a straight line.</b> 1,000 days crossed more than 500. What matters is how distinct the regimes are in the sample, not its length alone: the first four years of world 0 are mostly calm.</span>On 250 days the unsorted averages are {{a2.m0.250.plain p1}}% and {{a2.m1.250.plain p1}}%: both states look the same, because each has been both. Sorted, they are {{a2.lo.250.plain p1}}% and {{a2.hi.250.plain p1}}%. On ten years, the unsorted averages are already right, {{a2.m0.2520.plain p1}}% and {{a2.m1.2520.plain p1}}%, by the accident of where the chain started. The coin restores the symmetry the posterior has, and sorting its draws gives {{a2.lo.2520.swap p1}}% and {{a2.hi.2520.swap p1}}%, the same answer.</p>
+<p class="warn">Sorting cuts both ways. On short samples the two volatilities are barely different, and the smaller of two similar random numbers is always smaller. A sorted gap is not evidence of two regimes. Lab B1's score is.</p>
+
+<!--PAGE id="lab-a3"-->
+<div class="lab"><div><h3><span class="n">A3</span>Does It Mix?</h3>
+<p>Four chains on world 0 from four different starts, calling 50%, 30%, 20% and 5% of days stressed. Then one chain under each of four priors, from no preference for staying to a very strong one.</p>
+<p class="notice">Measured: every split R-hat is below 1.001. The worst parameter, the calm stay probability, has {{a3.ess.a00 c0}} effective draws out of 6,000.</p></div>
+<div><div class="code"><pre>q)go:{[stay;q;sd] .hm.s:sd; .bh.sum each
+    .bh.run[.bh.prior[10;2;stay];r;.bh.init[r;enlist q];2000;500]}
+q)X:go[19]'[0.5 0.7 0.8 0.95;900+til 4]
+q).mc.rhatSplit X[;;1]                     / stress: stay
+q)sum .mc.ess each X[;;1]
+q)Y:go[;0.8;]'[1 19 199 1999;950+til 4]    / the prior</pre></div></div></div>
+<!--TABLE a3-->
+<!--FIG a3-->
+<p><span class="mnote"><b>Why it mixes.</b> The path is drawn whole, and given the path the parameters are independent draws. Most of the memory in a chain is in the edges of the spells.</span>The sampler is not the problem. The prior can be. A weight of 1 or 19 gives about the same stressed spell, {{a3.dur1.1 f0}} and {{a3.dur1.19 f0}} days at the median. At 199 it is {{a3.dur1.199 f0}} and at 1,999 it is {{a3.dur1.1999 f0}}, where the truth is 25. The stressed regime is left sixteen times in these ten years, so 1,999 imaginary days of staying outvote the data completely. The very sticky chains also have the most effective draws: good diagnostics say the chain is exploring its posterior well, not that the posterior is a sensible one.</p>
+
+<!--PAGE id="lab-b1"-->
+<div class="lab"><div><h3><span class="n">B1</span>How Many Regimes?</h3>
+<p>Ten industries. Fit on 2,520 days, score the next four years, five times over: 2006, 2010, 2014, 2018 and 2022, the last to October 2026. One to six regimes, full covariances, 100 draws each.</p>
+<p class="notice">Measured: a second regime adds {{b1.d.2 c0}} ± {{b1.se.2 c0}} points of predictive log-likelihood, a third {{b1.d.3 c0}} ± {{b1.se.3 c0}}, and then a fourth, fifth and sixth add {{b1.d.4 c0}}, {{b1.d.5 c0}} and {{b1.d.6 c0}}.</p></div>
+<div><div class="code"><pre>q)a:.bh.returns 10; r:a 2; fo:.bh.folds a 0
+q)f:fo 0; x:r f[0]+til 2520
+q)K:3; .hm.s:1030
+q)D:.bh.chain[.bh.prior[10;K;19];x;
+    .bh.init[x;.bh.QS K];1000;200;8]
+q)y:r (f[1]-252)+til 252+f[2]-f 1          / a year to warm up
+q)sum .bh.lme .bh.dens[D;y;252]            / the score</pre></div></div></div>
+<!--FIG b1-->
+<!--TABLE b1-->
+<p><span class="mnote"><b>Standard errors</b> are taken over months, because good and bad days for a model come in runs. They measure luck in the returns, not in the sampler.</span>The measure was meant to choose the number of regimes. It does not stop. Six beats five in all five folds, and there is no sign of a turn.<!--FN The plan was to compare one, two and three. Four was still ahead of three, so the range was extended to six and stopped there for running time, not because the score had turned.--> The steps past three are small enough to need care. An earlier run started some chains from a guess that differed on one to three days out of 2,520, and its four-regime total came out 102 points higher; at six regimes the difference was 69, at three it was 7. So no single step from three to six is settled by these chains. The {{b1.past3 c0}} points from three to six together are well clear of that noise. The likely reason is that real returns are not normal inside any regime. Each new regime is another normal in the mixture, and more normals trace fat tails and drifting volatility more closely. A better density is a good thing to have, but the extra regimes should not be read as moods of the market.</p>
+<!--TABLE b1r-->
+<p>The later labs use three. It is a compromise and not a winner: three regimes collect {{b1.part p0}}% of the gain that six do, and every regime can still be described in words. There is a calm one, a middle one, and a crash.</p>
+
+<!--PAGE id="lab-b2"-->
+<div class="lab"><div><h3><span class="n">B2</span>10 Names to 95</h3>
+<p>Three regimes, the same five folds, on 10 and 49 industries and 95 size and value portfolios. Inside each regime, either a full covariance or 1, 3, 5 or 10 factors.</p>
+<p class="notice">Measured: on 10 names a full covariance and three factors tie ({{b2.d.10.3 c0}} ± {{b2.se.10.3 c0}}). On 49, ten factors win by {{b2.d.49.10 c0}} ± {{b2.se.49.10 c0}}. On 95 they win by {{b2.d.100.10 c0}} ± {{b2.se.100.10 c0}}, with {{b2.par.100.10 c0}} free numbers in place of {{b2.par.100.0 c0}}.</p></div>
+<div><div class="code"><pre>q)a:.bh.returns 100; r:a 2; n:count r 0    / 95
+q)P:.bh.init[x;.bh.QS 3]                   / x: 2,520 days
+q)pr:.bh.fprior[n;3;10;19]                 / ten factors
+q)D:.bh.chain[pr;x;.bh.finit[P;10];500;100;8]
+q)sum .bh.lme .bh.dens[D;y;252]</pre></div></div></div>
+<!--FIG b2-->
+<!--TABLE b2-->
+<p><span class="mnote"><b>Industries and styles.</b> The 95 portfolios are sorts on two characteristics, so a handful of factors should describe them. Industries have more going on that is their own, and need more factors to beat the full matrix.</span>One factor is worse than a full covariance at every size. Industries move together for more reasons than the market. The rest is a trade between what a factor model leaves out and what a full matrix cannot estimate, and it tips as the names multiply. At 10 names it hardly matters. At 95 even three factors win.</p>
+<p>Ten factors was the largest tried, and on both larger sets it was the best tried. On 95 names the step from five to ten is small beside the step from three to five.</p>
+
+<!--PAGE id="lab-b3"-->
+<div class="lab"><div><h3><span class="n">B3</span>Both Error Bars</h3>
+<p>Ten industries and cash, three regimes, fitted on the 2,520 days up to each of three dates. A thousand draws. From each, take a filter, draw tomorrow's state, take that regime's μ and Σ, and solve. Then switch off one kind of doubt at a time.</p>
+<p class="notice">Measured: the average 90% band on a weight is {{b3.width.both.calm p0}} points wide on the calm date, {{b3.width.both.now p0}} in the middle regime and {{b3.width.both.crash p0}} in the crash. With the state alone drawn it is {{b3.width.state.calm p0}}, {{b3.width.state.now p0}} and {{b3.width.state.crash p0}}.</p></div>
+<div><div class="code"><pre>q)D:.bh.chain[.bh.prior[10;3;19];x;.bh.init[x;.bh.QS 3];2200;200;2]
+q)p:(.bh.lastp[D;x]) mmu' D`A              / tomorrow, by draw
+q)k:.bh.pick[flip p;.hm.u 1000]            / a state each
+q)o:.hm.open 11
+q)W:{.bh.book[o;(x;y)]}'[(D`mu)@'k;(D`S)@'k]
+q).mc.qt[0.05 0.95] each flip W</pre></div></div></div>
+<!--FIG b3-->
+<p><span class="mnote"><b>The dots.</b> One book from the moments of the whole mixture, over draws and states. It is the book Lab C1 trades.</span>On the calm date the filter is nearly sure, {{b3.p0.calm p0}}% calm tomorrow, and the doubt is almost all about parameters. With the parameters alone drawn, the bands are {{b3.width.par.calm p0}} points wide, no narrower than with both. In the crash the two kinds are of similar size. The averaged book is {{b3.ptcash.crash p0}}% cash, yet only {{b3.allcash.both.crash p0}}% of the draws are all cash.</p>
+<p>The long bars are the lesson of <i>Error Bars</i> again. Ten industries are close substitutes, so a small change in a mean moves the book from one corner to another. On the calm date the averaged book holds technology and health and nothing else, while {{b3.durbl p0}}% of the draws hold consumer durables.</p>
+
+<!--PAGE id="lab-c1"-->
+<div class="lab"><div><h3><span class="n">C1</span>Walk Forward</h3>
+<p>January 2006 to October 2026, {{c1.years f1}} years. Refit on the last 2,520 days every four weeks, {{c1.fits d}} times. Filter every day, trade every five, with the last paper's cost term in the optimiser and 20 basis points charged on every unit traded. Five rules:</p>
+<ol class="ten"><li><b>One normal.</b> <i>Error Bars</i>' posterior, no regimes.</li>
+<li><b>Baum–Welch.</b> Three regimes, one estimate.</li>
+<li><b>Bayesian.</b> Three regimes, 50 draws a refit, every draw with its own filter.</li>
+<li><b>Regime Σ, one mean.</b> Rule 3's covariance with rule 1's mean.</li>
+<li><b>Equal weight.</b> A tenth in each industry, no cost charged.</li></ol></div>
+<div><div class="code"><pre>q)Ds:.bh.chain[pr;X;last Ds;120;20;2]      / start where the last refit ended
+q)m:.d.mom[Ds;w;ix]                        / moments, each trading day
+q)w:.hm.plan[o;enlist m 0;enlist m 1;w]    / one period, with cost</pre></div>
+<p class="notice">Measured: net Sharpe ratios of {{c1.net.one f2}}, {{c1.net.em f2}}, {{c1.net.bayes f2}}, {{c1.net.risk f2}} and {{c1.net.equal f2}}. The Bayesian book earns {{c1.d.bayes.one p1}} ± {{c1.se.bayes.one p1}} points a year against one normal, and {{c1.d.bayes.em p1}} ± {{c1.se.bayes.em p1}} against Baum–Welch.</p></div></div>
+<!--FIG c1-->
+<!--TABLE c1-->
+<p><span class="mnote"><b>Added afterwards.</b> Rule 4 was not in the plan. It was added once rules 1 to 3 had been seen, to ask where the loss comes from. Read it as a diagnosis, not as a strategy that was tested blind.</span>In the simulated worlds of the last paper, regimes more than paid their way. Here they cost money, before trading costs as well as after, and the Bayesian version does worse than the point estimate it was meant to improve. It loses to one normal in every fold.</p>
+<!--TABLE c1f-->
+<p>The model that predicts densities so much better predicts the wrong thing for a portfolio. The simulated truth had stress losing 20% a year. In the real fits a regime is a level of volatility, and its mean is a description of the days that fell in it, not a forecast for the next one. The optimiser takes the negative mean at its word and sells. In the {{c1.wkIn d}} weeks when the Bayesian book was more than half in cash, equal weights earned at a rate of {{c1.mkIn p0}}% a year, against {{c1.mkOut p0}}% in the other weeks. It was out for the recoveries. Rule 4 tests this by keeping the regime covariance and dropping the regime means. That recovers {{c1.d.risk.bayes p1}} ± {{c1.se.risk.bayes p1}} points a year. It still trails one normal by {{c1.lag p1}} ± {{c1.se.risk.one p1}}, so cutting risk when volatility was high did not pay either, on these ten industries over these years.<!--FN The literature is divided on this. Moreira and Muir (2017) found that scaling exposure down after high volatility raises Sharpe ratios. Cederburg, O'Doherty, Wang and Yan (2020) found that the gain mostly disappears when the strategy is run in real time. DeMiguel, Garlappi and Uppal (2009) is the standard reference on how hard equal weights are to beat.--></p>
+<p>What averaging did deliver is smaller. The Bayesian book has the lowest volatility of the five, and it trades less than Baum–Welch's, {{c1.to.bayes f1}} times the book a year against {{c1.to.em f1}}. Its worst drawdown is {{c1.dd.bayes p0}}%, against {{c1.dd.equal p0}}% for equal weights.</p>
+<p class="warn">Twenty-one years is a short record for a Sharpe ratio. The standard error of each one alone is about 0.22, so the ranking of the top three is not settled. The gaps between rules are measured better, because the rules hold much of the same book on the same days.</p>
+
+<!--PAGE id="lab-c2"-->
+<div class="lab"><div><h3><span class="n">C2</span>One Bar at a Time</h3>
+<p>The averaged filter runs {{c2.draws d}} models at once: 300 regimes, each with a 10 × 10 covariance. Lay the inverse Cholesky factors out once, at load, so that every density comes from one matrix product, and run it over the last 252 days.</p>
+<p class="notice">Measured: the streaming filters agree with the batch ones to {{c2.maxp e}}. One update of all {{c2.draws d}} takes {{c2.us f0}} µs.</p></div>
+<div><div class="code"><pre>.bh.updall:{[C;p;x] z:(C[`M] mmu x)-C`o;
+  l:C[`c]-0.5*flip C[`K] cut sum (C`n`J)#z*z; m:max max l;
+  a:(exp l-m)*{[p;A;j] sum p*A[;j]}[p;C`A] each til C`K;
+  s:sum a; (a%\:s;m+log avg s)};
+/ in the subscriber, for a table bars: one row a bar, one column a name
+.bh.C:.bh.prep D; .bh.p:flip .bh.lastp[D;x];
+upd:{[t;x] if[t=`bars; {r:.bh.updall[.bh.C;.bh.p;x]; .bh.p::r 0;
+  .bh.score::r 1} each flip value flip x]}
+m:.bh.tomorrow[D;.bh.C;.bh.p]              / mean and covariance</pre></div></div></div>
+<p><span class="mnote"><b>From the engine named in Run It.</b> The timing above is that program's, on the machine it ran on.</span>The second thing it returns is the log of the density the model gave to the bar that just arrived. That is Lab B1's score, live. Publish it beside the regime probabilities and watch its running mean: when it sinks, the model is being surprised, and it is time to refit or to stop trusting it. No list of true regimes will ever arrive to say so, but this number does, on every bar.</p>
+<p>Gibbs sampling belongs at the end of the day, against the HDB, as Baum–Welch did. The subscriber needs only the draws, in the form <code>.bh.prep</code> leaves them.</p>
+
+<!--PAGE id="wrong"-->
+<h2>Ten Ways It Goes Wrong</h2>
+<ol class="ten">
+<li><b>Reading a better density as a better book.</b> Lab B1's gain was large in every fold for the second regime. Lab C1's book lost in every fold.</li>
+<li><b>Treating a regime's mean as a forecast.</b> It describes the days that landed there. In world 0 its interval ran from {{a1.mean1.lo p0}}% to {{a1.mean1.hi p0}}% a year (Lab A1).</li>
+<li><b>Averaging unsorted draws.</b> On 250 days both states came out at about 14% volatility (Lab A2).</li>
+<li><b>Taking a chain that never switches as proof that it cannot.</b> On ten years it was stuck on one summit, with nothing in the output to say so.</li>
+<li><b>Giving regimes different priors and then sorting them.</b> Ordering and relabelling agree only when the prior treats all regimes alike.</li>
+<li><b>A very sticky prior.</b> At 1,999 it made a 25-day spell last {{a3.dur1.1999 f0}} days, with excellent diagnostics (Lab A3).</li>
+<li><b>Waiting for the score to choose a small K.</b> It was still rising at six. Normal regimes will be spent on fat tails.</li>
+<li><b>A full covariance in a short regime.</b> On 95 names it lost to three factors with a tenth of the numbers (Lab B2).</li>
+<li><b>Averaging logs in place of densities.</b> The average goes inside the log. Outside, one draw that finds a day impossible ruins the total.</li>
+<li><b>Trusting a simulation that assumed the answer.</b> The last paper's worlds gave stress a mean of −20% and the regime book won there. The market made no such promise.</li>
+</ol>
+
+<!--PAGE id="rules"-->
+<h2>Five Rules</h2>
+<ol class="ten">
+<li><b>Draw the path whole.</b> Forward filter, backward sample. It is exact, and it mixes.</li>
+<li><b>Same prior on every regime, sort afterwards.</b> Then the labels are settled by one line of code.</li>
+<li><b>Score on days the model has not seen, a density at a time.</b> It is the only judge left when the truth is gone. Then score the book separately, after costs.</li>
+<li><b>Factors once the names outgrow the regime's days.</b> Indifferent at 10 names, better at 49, decisive at 95.</li>
+<li><b>If regimes go into a book, use them for risk and get the mean from somewhere else.</b> The data support a Σ for each regime far better than a mean. In Lab C1 even that trailed one normal, so test it before trading it.</li>
+</ol>
+<h2 id="next">What Comes Next</h2>
+<p>Lab B1 says where the model is wrong: normal returns inside each regime. <b>Student-t regimes</b> cost one more Gibbs step, a scale for each day, and would show how many of the six regimes were only tails. If the count still climbs, <b>the infinite HMM</b> lets the data keep adding regimes and stops asking for K. And Lab C1 says what the book needs, a mean from outside the model. <b>Black–Litterman views</b>, from Lab B1 of <i>Weights with Error Bars</i>, set on top of a regime covariance, are the obvious first try.</p>
+
+<!--PAGE id="source"-->
+<h2>Source</h2>
+<p><button class="btn" id="expandbtn" type="button">Expand all files</button></p>
+<!--SRC-->
+
+<!--PAGE id="references"-->
+<h2>References</h2>
+<div class="refs2">
+<div class="refgroup">Sampling hidden Markov models</div>
+<!--R paper|Carter, C. & Kohn, R. (1994). On Gibbs Sampling for State Space Models. <i>Biometrika</i> 81(3), 541–553.-->
+<!--R paper|Frühwirth-Schnatter, S. (1994). Data Augmentation and Dynamic Linear Models. <i>Journal of Time Series Analysis</i> 15(2), 183–202.-->
+<!--R paper|Chib, S. (1996). Calculating Posterior Distributions and Modal Estimates in Markov Mixture Models. <i>Journal of Econometrics</i> 75(1), 79–97.-->
+<!--R paper|Scott, S. (2002). Bayesian Methods for Hidden Markov Models: Recursive Computing in the 21st Century. <i>Journal of the American Statistical Association</i> 97(457), 337–351.-->
+<!--R paper|Stephens, M. (2000). Dealing with Label Switching in Mixture Models. <i>Journal of the Royal Statistical Society B</i> 62(4), 795–809.-->
+<!--R paper|Frühwirth-Schnatter, S. (2001). Markov Chain Monte Carlo Estimation of Classical and Dynamic Switching and Mixture Models. <i>Journal of the American Statistical Association</i> 96(453), 194–209.-->
+<!--R paper|Fox, E., Sudderth, E., Jordan, M. & Willsky, A. (2011). A Sticky HDP-HMM with Application to Speaker Diarization. <i>Annals of Applied Statistics</i> 5(2A), 1020–1056.-->
+<!--R paper|Park, S. & Miller, K. (1988). Random Number Generators: Good Ones Are Hard to Find. <i>Communications of the ACM</i> 31(10), 1192–1201.-->
+<div class="refgroup">Returns, densities and portfolios</div>
+<!--R data|French, K. <a href="https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html">Data Library</a>. Daily portfolios built from the 202610 CRSP database.-->
+<!--R paper|Geweke, J. & Amisano, G. (2010). Comparing and Evaluating Bayesian Predictive Distributions of Asset Returns. <i>International Journal of Forecasting</i> 26(2), 216–230.-->
+<!--R paper|DeMiguel, V., Garlappi, L. & Uppal, R. (2009). Optimal Versus Naive Diversification: How Inefficient Is the 1/N Portfolio Strategy? <i>Review of Financial Studies</i> 22(5), 1915–1953.-->
+<!--R paper|Moreira, A. & Muir, T. (2017). Volatility-Managed Portfolios. <i>Journal of Finance</i> 72(4), 1611–1644.-->
+<!--R paper|Cederburg, S., O'Doherty, M., Wang, F. & Yan, X. (2020). On the Performance of Volatility-Managed Portfolios. <i>Journal of Financial Economics</i> 138(1), 95–117.-->
+<div class="refgroup">Companions</div>
+<!--R companion|<a href="https://rohanshiloh.github.io/hmm-portfolio/">Weights with a Hidden State</a>: the filter, the simulated worlds, the cost term.-->
+<!--R companion|<a href="https://rohanshiloh.github.io/bayes-portfolio/">Weights with Error Bars</a>: the prior, the random stream, <code>hdb.q</code>.-->
+<!--R companion|<a href="https://rohanshiloh.github.io/port-opt-stack/">Weights in Motion</a>: the OSQP shim.-->
+<!--R companion|<a href="https://rohanshiloh.github.io/mcmc-gibbs-sampling/">Markov Chain Monte Carlo, Chapter Two</a>: Gibbs sampling.-->
+</div>
