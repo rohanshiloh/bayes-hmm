@@ -224,5 +224,9 @@ __marimo__/
 
 # This repo: French's files are his to distribute; run output
 .DS_Store
-data/raw/
+data/
+# the same files anywhere else, zipped or not
+*_Industry_Portfolios*
+*_Portfolios_*x*
+F-F_Research_Data*
 bench/numbers/*.out

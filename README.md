@@ -19,7 +19,7 @@ Four papers on portfolios in q/KDB+. This repo is Part IV.
 ## Data
 
 [Kenneth French's](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) daily portfolios (10 and 49 industries, 100 on size and book-to-market) and the T-bill rate.
-They are not in the repo. The published numbers use the 202610 files.
+They are not in the repo, because his site does not allow the data to be redistributed: download your own copy with the command below, and keep it out of any fork. The published numbers use the 202610 files.
 
 ```
 cd ~/Code/bayes-hmm && mkdir -p data/raw && cd data/raw && for f in 10_Industry_Portfolios_daily 49_Industry_Portfolios_daily 100_Portfolios_10x10_Daily F-F_Research_Data_Factors_daily; do curl -fLO https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/${f}_CSV.zip; done
