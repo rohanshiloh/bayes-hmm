@@ -1,6 +1,7 @@
 # Bayesian Weights with a Hidden State
 
 **Gibbs Sampling and FFBS for Regime Portfolios in q/KDB+**, Part IV of the Weights Quartet.
+Labs B1 to C2 run on real daily returns, 1995 to 2026, from [Kenneth French's data library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html).
 
 **Read it:** <https://rohanshiloh.github.io/bayes-hmm/>
 
@@ -17,7 +18,7 @@ Four papers on portfolios in q/KDB+. This repo is Part IV.
 
 ## Data
 
-Kenneth French's daily portfolios (10 and 49 industries, 100 on size and book-to-market) and the T-bill rate.
+[Kenneth French's](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html) daily portfolios (10 and 49 industries, 100 on size and book-to-market) and the T-bill rate.
 They are not in the repo. The published numbers use the 202610 files.
 
 ```
